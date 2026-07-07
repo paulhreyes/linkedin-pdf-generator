@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carousel → PDF</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+  :root{
+    --paper:#F1EBDD;
+    --ink:#161310;
+    --scarlet:#D93B2B;
+    --muted:#7d7566;
+    --line:rgba(22,19,16,.18);
+    --card:#FBF8F0;
+    --display:'Oswald','Arial Narrow',Impact,sans-serif;
+    --body:'Inter',system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{background:var(--paper)}
+  body{
+    font-family:var(--body);
+    color:var(--ink);
+    background:var(--paper);
+    min-height:100vh;
+    padding:0 20px 80px;
+  }
+  .wrap{max-width:860px;margin:0 auto}
+
+  header{
+    padding:44px 0 28px;
+    border-bottom:2px solid var(--ink);
+    display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  }
+  h1{
+    font-family:var(--display);
+    font-weight:700;
+    font-size:clamp(34px,6vw,54px);
+    line-height:.95;
+    letter-spacing:.01em;
+    text-transform:uppercase;
+  }
+  h1 .arrow{color:var(--scarlet)}
+  .tagline{
+    font-size:13px;color:var(--muted);max-width:280px;line-height:1.45;padding-bottom:6px;
+  }
+
+  /* ---------- drop zone: ghost panel stack ---------- */
+  .dropzone{
+    margin-top:32px;
+    border:2px dashed var(--ink);
+    border-radius:6px;
+    background:transparent;
+    padding:44px 24px;
+    text-align:center;
+    cursor:pointer;
+    transition:background .15s,border-color .15s;
+    outline:none;
+  }
+  .dropzone:hover,.dropzone:focus-visible{background:rgba(217,59,43,.05)}
+  .dropzone.dragover{background:rgba(217,59,43,.09);border-color:var(--scarlet)}
+  .ghost-stack{
+    display:flex;justify-content:center;gap:10px;margin-bottom:20px;
+  }
+  .ghost{
+    width:44px;height:55px;                 /* 4:5 */
+    border:1.5px solid var(--ink);
+    border-radius:3px;
+    background:var(--card);
+    opacity:.85;
+  }
+  .ghost:nth-child(2){transform:translateY(-4px)}
+  .ghost:nth-child(3){transform:translateY(-7px);border-color:var(--scarlet)}
+  .ghost:nth-child(4){transform:translateY(-4px)}
+  .dz-title{
+    font-family:var(--display);font-weight:600;text-transform:uppercase;
+    font-size:19px;letter-spacing:.04em;
+  }
+  .dz-sub{font-size:13px;color:var(--muted);margin-top:8px}
+  .dz-sub b{color:var(--ink);font-weight:600}
+  #fileInput{display:none}
+
+  /* ---------- panel grid ---------- */
+  .board{margin-top:30px;display:none}
+  .board.active{display:block}
+  .board-head{
+    display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:12px;flex-wrap:wrap;
+  }
+  .count-strip{
+    font-family:var(--display);font-weight:600;text-transform:uppercase;
+    font-size:14px;letter-spacing:.06em;
+  }
+  .count-strip span{color:var(--scarlet)}
+  .hint{font-size:12px;color:var(--muted)}
+  .grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill,minmax(128px,1fr));
+    gap:14px;
+  }
+  .panel{
+    position:relative;
+    background:var(--card);
+    border:1.5px solid var(--ink);
+    border-radius:4px;
+    overflow:hidden;
+    cursor:grab;
+    transition:transform .12s, box-shadow .12s;
+  }
+  .panel:active{cursor:grabbing}
+  .panel.dragging{opacity:.35}
+  .panel.dropTarget{outline:2px solid var(--scarlet);outline-offset:2px}
+  .panel img{
+    display:block;width:100%;aspect-ratio:4/5;object-fit:cover;
+    pointer-events:none;
+    background:#fff;
+  }
+  .panel .num{
+    position:absolute;top:6px;left:6px;
+    font-family:var(--display);font-weight:700;font-size:13px;
+    background:var(--ink);color:var(--paper);
+    width:22px;height:22px;border-radius:2px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .panel .rm{
+    position:absolute;top:6px;right:6px;
+    width:22px;height:22px;border:none;border-radius:2px;
+    background:var(--scarlet);color:#fff;
+    font-size:13px;line-height:1;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .panel .movers{
+    position:absolute;bottom:6px;right:6px;display:flex;gap:4px;
+  }
+  .panel .movers button{
+    width:22px;height:22px;border:1px solid var(--ink);border-radius:2px;
+    background:var(--paper);color:var(--ink);font-size:12px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .panel .movers button:disabled{opacity:.3;cursor:default}
+
+  /* ---------- controls ---------- */
+  .controls{
+    margin-top:28px;padding-top:24px;border-top:1px solid var(--line);
+    display:none;flex-wrap:wrap;align-items:flex-end;gap:18px;
+  }
+  .controls.active{display:flex}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field label{
+    font-family:var(--display);font-weight:600;text-transform:uppercase;
+    font-size:12px;letter-spacing:.08em;
+  }
+  .field input[type=text]{
+    font-family:var(--body);font-size:14px;
+    padding:10px 12px;border:1.5px solid var(--ink);border-radius:3px;
+    background:var(--card);color:var(--ink);min-width:240px;
+  }
+  .field input[type=text]:focus{outline:2px solid var(--scarlet);outline-offset:1px}
+  .btn-generate{
+    font-family:var(--display);font-weight:600;text-transform:uppercase;
+    letter-spacing:.06em;font-size:16px;
+    background:var(--scarlet);color:#fff;
+    border:none;border-radius:3px;
+    padding:13px 34px;cursor:pointer;
+    transition:transform .1s, background .15s;
+  }
+  .btn-generate:hover{background:#c33221}
+  .btn-generate:active{transform:translateY(1px)}
+  .btn-generate:disabled{background:var(--muted);cursor:wait}
+  .btn-clear{
+    font-family:var(--body);font-size:13px;font-weight:500;
+    background:none;border:none;color:var(--muted);
+    text-decoration:underline;cursor:pointer;padding:13px 4px;
+  }
+  .btn-clear:hover{color:var(--ink)}
+  .status{
+    margin-top:16px;font-size:13px;min-height:18px;width:100%;
+  }
+  .status.ok{color:var(--ink)}
+  .status.err{color:var(--scarlet);font-weight:600}
+
+  footer{
+    margin-top:60px;padding-top:16px;border-top:1px solid var(--line);
+    font-size:12px;color:var(--muted);
+    display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Carousel <span class="arrow">&rarr;</span> PDF</h1>
+    <p class="tagline">Drop your panels, set the order, download a LinkedIn-ready document. Nothing is uploaded &mdash; it all happens in your browser.</p>
+  </header>
+
+  <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Add images">
+    <div class="ghost-stack" aria-hidden="true">
+      <div class="ghost"></div><div class="ghost"></div><div class="ghost"></div><div class="ghost"></div>
+    </div>
+    <div class="dz-title">Drop panels here</div>
+    <div class="dz-sub">or <b>click to browse</b> &middot; JPG, PNG, WebP &middot; they'll load in filename order</div>
+  </div>
+  <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" multiple>
+
+  <div class="board" id="board">
+    <div class="board-head">
+      <div class="count-strip"><span id="count">0</span> panels &middot; <span id="dims">&mdash;</span></div>
+      <div class="hint">Drag panels to reorder, or use the arrows.</div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="controls" id="controls">
+    <div class="field">
+      <label for="fname">Filename</label>
+      <input type="text" id="fname" value="carousel" spellcheck="false">
+    </div>
+    <button class="btn-generate" id="generateBtn">Download PDF</button>
+    <button class="btn-clear" id="clearBtn">Start over</button>
+    <div class="status" id="status"></div>
+  </div>
+
+  <footer>
+    <span>Page size matches your first panel. Every image is centered and fit without cropping.</span>
+    <span>GYMSTRACKER.COM</span>
+  </footer>
+</div>
+
+<script>
+(function(){
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const board = document.getElementById('board');
+  const grid = document.getElementById('grid');
+  const controls = document.getElementById('controls');
+  const countEl = document.getElementById('count');
+  const dimsEl = document.getElementById('dims');
+  const statusEl = document.getElementById('status');
+  const generateBtn = document.getElementById('generateBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const fnameInput = document.getElementById('fname');
+
+  /** @type {{name:string, dataUrl:string, w:number, h:number}[]} */
+  let panels = [];
+  let dragIndex = null;
+
+  // ---------- input handling ----------
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+  });
+  fileInput.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value=''; });
+
+  ['dragenter','dragover'].forEach(ev => dropzone.addEventListener(ev, e => {
+    e.preventDefault(); dropzone.classList.add('dragover');
+  }));
+  ['dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e => {
+    e.preventDefault(); dropzone.classList.remove('dragover');
+  }));
+  dropzone.addEventListener('drop', e => {
+    if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+
+  function addFiles(fileList){
+    const files = Array.from(fileList)
+      .filter(f => /^image\/(jpeg|png|webp)$/.test(f.type))
+      .sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
+    if (!files.length){ setStatus('No usable images found. Use JPG, PNG, or WebP.', true); return; }
+    setStatus('Loading ' + files.length + ' image' + (files.length>1?'s':'') + '…');
+
+    const loads = files.map(f => new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => resolve({name:f.name, dataUrl:reader.result, w:img.naturalWidth, h:img.naturalHeight});
+        img.onerror = () => resolve(null);
+        img.src = reader.result;
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(f);
+    }));
+
+    Promise.all(loads).then(results => {
+      const good = results.filter(Boolean);
+      panels = panels.concat(good);
+      const failed = results.length - good.length;
+      setStatus(failed ? failed + ' file(s) could not be read.' : '', failed > 0);
+      render();
+    });
+  }
+
+  // ---------- render ----------
+  function render(){
+    grid.innerHTML = '';
+    panels.forEach((p, i) => {
+      const el = document.createElement('div');
+      el.className = 'panel';
+      el.draggable = true;
+      el.dataset.index = i;
+
+      const img = document.createElement('img');
+      img.src = p.dataUrl;
+      img.alt = 'Panel ' + (i+1) + ': ' + p.name;
+
+      const num = document.createElement('div');
+      num.className = 'num';
+      num.textContent = i+1;
+
+      const rm = document.createElement('button');
+      rm.className = 'rm';
+      rm.setAttribute('aria-label','Remove panel ' + (i+1));
+      rm.textContent = '\u00d7';
+      rm.addEventListener('click', e => { e.stopPropagation(); panels.splice(i,1); render(); });
+
+      const movers = document.createElement('div');
+      movers.className = 'movers';
+      const back = document.createElement('button');
+      back.textContent = '\u2190';
+      back.disabled = i === 0;
+      back.setAttribute('aria-label','Move panel ' + (i+1) + ' earlier');
+      back.addEventListener('click', e => { e.stopPropagation(); swap(i, i-1); });
+      const fwd = document.createElement('button');
+      fwd.textContent = '\u2192';
+      fwd.disabled = i === panels.length - 1;
+      fwd.setAttribute('aria-label','Move panel ' + (i+1) + ' later');
+      fwd.addEventListener('click', e => { e.stopPropagation(); swap(i, i+1); });
+      movers.append(back, fwd);
+
+      el.append(img, num, rm, movers);
+
+      // drag-to-reorder
+      el.addEventListener('dragstart', () => { dragIndex = i; el.classList.add('dragging'); });
+      el.addEventListener('dragend', () => { dragIndex = null; el.classList.remove('dragging');
+        grid.querySelectorAll('.dropTarget').forEach(n => n.classList.remove('dropTarget')); });
+      el.addEventListener('dragover', e => { e.preventDefault(); if (dragIndex !== null && dragIndex !== i) el.classList.add('dropTarget'); });
+      el.addEventListener('dragleave', () => el.classList.remove('dropTarget'));
+      el.addEventListener('drop', e => {
+        e.preventDefault();
+        el.classList.remove('dropTarget');
+        if (dragIndex === null || dragIndex === i) return;
+        const [moved] = panels.splice(dragIndex, 1);
+        panels.splice(i, 0, moved);
+        dragIndex = null;
+        render();
+      });
+
+      grid.appendChild(el);
+    });
+
+    const has = panels.length > 0;
+    board.classList.toggle('active', has);
+    controls.classList.toggle('active', has);
+    countEl.textContent = panels.length;
+    dimsEl.textContent = has ? (panels[0].w + '\u00d7' + panels[0].h + ' pages') : '\u2014';
+  }
+
+  function swap(a, b){
+    [panels[a], panels[b]] = [panels[b], panels[a]];
+    render();
+  }
+
+  clearBtn.addEventListener('click', () => { panels = []; setStatus(''); render(); });
+
+  // ---------- PDF generation ----------
+  generateBtn.addEventListener('click', async () => {
+    if (!panels.length) return;
+    generateBtn.disabled = true;
+    setStatus('Building PDF…');
+    try {
+      const { PDFDocument } = PDFLib;
+      const pdf = await PDFDocument.create();
+
+      // Page size follows the first panel (px → pt 1:1 keeps proportions exact)
+      const pageW = panels[0].w, pageH = panels[0].h;
+
+      for (const p of panels){
+        // Re-encode via canvas: normalizes WebP, flattens PNG alpha onto white
+        const jpegBytes = await toJpegBytes(p);
+        const embedded = await pdf.embedJpg(jpegBytes);
+        const page = pdf.addPage([pageW, pageH]);
+
+        // fit (contain) & center
+        const scale = Math.min(pageW / p.w, pageH / p.h);
+        const dw = p.w * scale, dh = p.h * scale;
+        page.drawImage(embedded, {
+          x: (pageW - dw) / 2,
+          y: (pageH - dh) / 2,
+          width: dw,
+          height: dh
+        });
+      }
+
+      const bytes = await pdf.save();
+      const name = (fnameInput.value.trim() || 'carousel').replace(/\.pdf$/i,'') + '.pdf';
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+      setStatus('Done — ' + name + ' (' + panels.length + ' pages, ' + (bytes.length/1024/1024).toFixed(1) + ' MB) downloaded.');
+    } catch (err){
+      console.error(err);
+      setStatus('PDF failed: ' + (err && err.message ? err.message : err), true);
+    } finally {
+      generateBtn.disabled = false;
+    }
+  });
+
+  function toJpegBytes(p){
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = p.w; c.height = p.h;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';          // flatten transparency
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0);
+        c.toBlob(blob => {
+          if (!blob) return reject(new Error('Could not encode ' + p.name));
+          blob.arrayBuffer().then(buf => resolve(new Uint8Array(buf)));
+        }, 'image/jpeg', 0.92);
+      };
+      img.onerror = () => reject(new Error('Could not load ' + p.name));
+      img.src = p.dataUrl;
+    });
+  }
+
+  function setStatus(msg, isErr){
+    statusEl.textContent = msg;
+    statusEl.className = 'status ' + (isErr ? 'err' : 'ok');
+  }
+})();
+</script>
+</body>
+</html>
